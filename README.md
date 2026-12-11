@@ -27,6 +27,8 @@ Fixed flow: `--exe_conn DIGEST,CERT,CHAL,MEAS --meas_op ALL --exe_session KEY_EX
 
 Every PQC response above needs CHUNK_GET with the default DataTransferSize; none of the P-384 ones do.
 
+The CI job reproduces these on a GitHub `ubuntu-24.04-arm` runner (first run: 179,402 B and 14,192 B for the whole flow, within 12 bytes of the local numbers).
+
 ## Notes
 
 - spdm-emu writes pcap files only for the MCTP and PCI_DOE transports, so sizes are captured with `--trans MCTP`.
