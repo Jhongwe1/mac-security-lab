@@ -1,0 +1,58 @@
+name: spdm-pqc-baseline
+
+# Reproduce the SPDM 1.4 message-size and timing baseline on a GitHub arm64 runner:
+# ML-DSA-87 + ML-KEM-1024 vs ECDSA P-384 + SECP384R1, DMTF spdm-emu with libspdm 4.0.0.
+
+on:
+  push:
+    paths: ["baseline/**", "tools/**", ".github/workflows/spdm-pqc-baseline.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SPDM_EMU_REV: 198bb159c5688c29f7277e4b825881f9fdefd5ea   # main, 2026-12-11 (libspdm 4.0.0 submodule)
+
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch spdm-emu at the pinned commit
+        run: |
+          git clone --no-recurse-submodules https://github.com/DMTF/spdm-emu.git
+          cd spdm-emu
+          git checkout "$SPDM_EMU_REV"
+          git submodule update --init --recursive --depth 1
+          echo "libspdm: $(git -C libspdm describe --tags --always)"
+
+      - name: Build Debug (pcap sizes) and Release (timing)
+        run: |
+          cd spdm-emu
+          for t in Debug Release; do
+            mkdir -p build-$t && cd build-$t
+            cmake -DARCH=aarch64 -DTOOLCHAIN=GCC -DTARGET=$t -DCRYPTO=openssl .. > /dev/null
+            make copy_sample_key > /dev/null && make -j"$(nproc)" > /dev/null
+            cd ..
+          done
+
+      - name: Run the baseline
+        run: |
+          bash baseline/run-baseline.sh "$PWD/spdm-emu/build-Debug/bin" "$PWD/spdm-emu/build-Release/bin" "$PWD/out" 5
+
+      - name: Size tables
+        run: |
+          for n in pqc14 p384; do
+            echo "### $n" >> "$GITHUB_STEP_SUMMARY"
+            python3 -I tools/spdm_pcap_sizes.py "out/req-$n.pcap" --logical --md >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo '### timing (ms)' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat out/timing.txt >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spdm-pqc-baseline
+          path: out/
